@@ -77,6 +77,13 @@ type AutomationConfig struct {
 	// of this interval (otherwise next start will be skipped).
 	StorageCleanInterval caddy.Duration `json:"storage_clean_interval,omitempty"`
 
+	// Degradation configures the certificate acquisition failure fallback
+	// path applied to every automation policy that does not define its own
+	// degradation block: backup CAs, short-cycle retries, alerts, audit
+	// trail, and degradation observability. Opt-in; absent or disabled means
+	// the historical behavior is preserved.
+	Degradation *DegradationConfig `json:"degradation,omitempty"`
+
 	defaultPublicAutomationPolicy   *AutomationPolicy
 	defaultInternalAutomationPolicy *AutomationPolicy // only initialized if necessary
 }
@@ -169,6 +176,13 @@ type AutomationPolicy struct {
 	// EXPERIMENTAL. Subject to change.
 	OCSPOverrides map[string]string `json:"ocsp_overrides,omitempty"`
 
+	// Degradation configures the certificate acquisition failure fallback
+	// path for this policy: backup issuers (e.g. a secondary CA), a
+	// short-cycle retry loop, alerts, and degradation observability.
+	// When unset, the TLS app's top-level automation.degradation config is
+	// used. The feature is opt-in and does not change behavior when disabled.
+	Degradation *DegradationConfig `json:"degradation,omitempty"`
+
 	// Issuers and Managers store the decoded issuer and manager modules;
 	// they are only used to populate an underlying certmagic.Config's
 	// fields during provisioning so that the modules can survive a
@@ -179,6 +193,10 @@ type AutomationPolicy struct {
 	subjects []string
 	magic    *certmagic.Config
 	storage  certmagic.Storage
+
+	// degradationCfg is the resolved (defaulted) degradation config active
+	// for this policy, if any.
+	degradationCfg *DegradationConfig
 
 	// Whether this policy had explicit managers configured directly on it.
 	hadExplicitManagers bool
@@ -246,6 +264,38 @@ func (ap *AutomationPolicy) Provision(tlsApp *TLS) error {
 		issuers, err = DefaultIssuersProvisioned(tlsApp.ctx)
 		if err != nil {
 			return err
+		}
+	}
+
+	// Wire the optional certificate-acquisition degradation path: append the
+	// configured backup issuers to the chain and wrap every issuer with the
+	// observing wrapper so the shared manager can classify failures, track
+	// state, drive short-cycle retries, and emit observability signals.
+	if tlsApp.degradation != nil {
+		degCfg := ap.Degradation
+		if degCfg == nil && tlsApp.Automation != nil {
+			degCfg = tlsApp.Automation.Degradation
+		}
+		if degCfg != nil && degCfg.Enabled {
+			if ap.Degradation != nil {
+				if err := degCfg.provisionBackupIssuers(tlsApp.ctx); err != nil {
+					return fmt.Errorf("provisioning degradation config: %v", err)
+				}
+			}
+			effective := degCfg.resolved()
+			chain := make([]certmagic.Issuer, 0, len(issuers)+len(effective.BackupIssuers))
+			chain = append(chain, issuers...)
+			chain = append(chain, effective.BackupIssuers...)
+			observed := make([]certmagic.Issuer, 0, len(chain))
+			for _, issuer := range chain {
+				observed = append(observed, newDegradationIssuer(tlsApp.degradation, ap, issuer))
+			}
+			issuers = observed
+			// Keep the wrapped chain on the policy so RebuildCertMagic and
+			// later issuer inspection see the same observing chain.
+			ap.Issuers = observed
+			ap.degradationCfg = effective
+			tlsApp.degradation.RegisterPolicy(ap, effective)
 		}
 	}
 
@@ -405,7 +455,7 @@ func (ap *AutomationPolicy) makeCertMagicConfig(tlsApp *TLS, issuers []certmagic
 		MustStaple:         ap.MustStaple,
 		RenewalWindowRatio: ap.RenewalWindowRatio,
 		KeySource:          keySource,
-		OnEvent:            tlsApp.onEvent,
+		OnEvent:            tlsApp.certmagicEvent,
 		ShouldEmitFunc:     tlsApp.events.ShouldEmit,
 		OnDemand:           ond,
 		ReusePrivateKeys:   ap.ReusePrivateKeys,

@@ -149,6 +149,11 @@ func (st ServerType) buildTLSApp(
 				ap.RenewalWindowRatio = globalRenewalWindowRatio.(float64)
 			}
 
+			// per-site certificate acquisition degradation/fallback config
+			if degradationVals, ok := sblock.pile["tls.degradation"]; ok {
+				ap.Degradation = degradationVals[0].Value.(*caddytls.DegradationConfig)
+			}
+
 			// certificate issuers
 			if issuerVals, ok := sblock.pile["tls.cert_issuer"]; ok {
 				var issuers []certmagic.Issuer
@@ -401,6 +406,14 @@ func (st ServerType) buildTLSApp(
 		tlsApp.Automation.OCSPCheckInterval = ocspCheckInterval
 	}
 
+	// set the global certificate acquisition degradation/fallback config
+	if degradationCfg, ok := options["degradation"].(*caddytls.DegradationConfig); ok && degradationCfg != nil {
+		if tlsApp.Automation == nil {
+			tlsApp.Automation = new(caddytls.AutomationConfig)
+		}
+		tlsApp.Automation.Degradation = degradationCfg
+	}
+
 	// set whether OCSP stapling should be disabled for manually-managed certificates
 	if ocspConfig, ok := options["ocsp_stapling"].(certmagic.OCSPConfig); ok {
 		tlsApp.DisableOCSPStapling = ocspConfig.DisableStapling
@@ -533,6 +546,28 @@ func (st ServerType) buildTLSApp(
 				for _, iss := range ap.Issuers {
 					issuerName := iss.(caddy.Module).CaddyModule().ID.Name()
 					ap.IssuersRaw = append(ap.IssuersRaw, caddyconfig.JSONModuleObject(iss, "module", issuerName, &warnings))
+				}
+			}
+
+			// encode degradation backup issuers so they survive the
+			// Caddyfile -> JSON adaptation and are provisioned at runtime
+			if ap.Degradation != nil && len(ap.Degradation.BackupIssuers) > 0 && len(ap.Degradation.BackupIssuersRaw) == 0 {
+				for _, iss := range ap.Degradation.BackupIssuers {
+					issuerName := iss.(caddy.Module).CaddyModule().ID.Name()
+					ap.Degradation.BackupIssuersRaw = append(ap.Degradation.BackupIssuersRaw,
+						caddyconfig.JSONModuleObject(iss, "module", issuerName, &warnings))
+				}
+			}
+		}
+
+		// encode global degradation backup issuers
+		if tlsApp.Automation.Degradation != nil {
+			deg := tlsApp.Automation.Degradation
+			if len(deg.BackupIssuers) > 0 && len(deg.BackupIssuersRaw) == 0 {
+				for _, iss := range deg.BackupIssuers {
+					issuerName := iss.(caddy.Module).CaddyModule().ID.Name()
+					deg.BackupIssuersRaw = append(deg.BackupIssuersRaw,
+						caddyconfig.JSONModuleObject(iss, "module", issuerName, &warnings))
 				}
 			}
 		}

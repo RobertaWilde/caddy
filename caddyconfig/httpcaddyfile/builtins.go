@@ -132,6 +132,7 @@ func parseTLS(h Helper) ([]ConfigValue, error) {
 	var reusePrivateKeys bool
 	var forceAutomate bool
 	var renewalWindowRatio float64
+	var degradationCfg *caddytls.DegradationConfig
 
 	// Track which DNS challenge options are set
 	var dnsOptionsSet []string
@@ -490,6 +491,13 @@ func parseTLS(h Helper) ([]ConfigValue, error) {
 			}
 			renewalWindowRatio = ratio
 
+		case "degradation":
+			degCfg, err := parseDegradationBlock(h.Dispenser.NewFromNextSegment())
+			if err != nil {
+				return nil, err
+			}
+			degradationCfg = degCfg
+
 		default:
 			return nil, h.Errf("unknown subdirective: %s", h.Val())
 		}
@@ -604,6 +612,14 @@ func parseTLS(h Helper) ([]ConfigValue, error) {
 		configVals = append(configVals, ConfigValue{
 			Class: "tls.renewal_window_ratio",
 			Value: renewalWindowRatio,
+		})
+	}
+
+	// certificate acquisition degradation/fallback configuration
+	if degradationCfg != nil {
+		configVals = append(configVals, ConfigValue{
+			Class: "tls.degradation",
+			Value: degradationCfg,
 		})
 	}
 

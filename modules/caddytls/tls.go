@@ -148,6 +148,11 @@ type TLS struct {
 	serverNames   map[string]serverNameRegistration
 	serverNamesMu *sync.Mutex
 
+	// degradation coordinates the optional certificate acquisition failure
+	// fallback path (backup issuers, short retries, alerts, observability).
+	// Nil when no degradation configuration is enabled.
+	degradation *DegradationManager
+
 	// set of subjects with managed certificates,
 	// and hashes of manually-loaded certificates
 	// (managing's value is an optional issuer key, for distinction)
@@ -295,6 +300,9 @@ func (t *TLS) Provision(ctx caddy.Context) error {
 	if t.Automation == nil {
 		t.Automation = new(AutomationConfig)
 	}
+	if err := t.initDegradationManager(); err != nil {
+		return fmt.Errorf("provisioning certificate degradation manager: %v", err)
+	}
 	t.Automation.defaultPublicAutomationPolicy = new(AutomationPolicy)
 	err = t.Automation.defaultPublicAutomationPolicy.Provision(t)
 	if err != nil {
@@ -427,6 +435,12 @@ func (t *TLS) Start() error {
 		t.bgWg = new(sync.WaitGroup)
 	}
 
+	// start the degradation recovery loop before managing certificates so
+	// any early acquisition failure is tracked and retried on the short cycle
+	if t.degradation != nil {
+		t.degradation.Start(t.bgCtx, t.bgWg)
+	}
+
 	// now that we are running, and all manual certificates have
 	// been loaded, time to load the automated/managed certificates
 	err := t.Manage(t.automateNames)
@@ -503,6 +517,10 @@ func (t *TLS) Start() error {
 
 // Stop stops the TLS module and cleans up any allocations.
 func (t *TLS) Stop() error {
+	// stop the degradation loop and any in-flight recovery retries
+	if t.degradation != nil {
+		t.degradation.Stop()
+	}
 	// cancel all background goroutines (storage cleaner, ECH rotation/publication, etc.)
 	if t.bgCancel != nil {
 		t.bgCancel()
@@ -1091,6 +1109,52 @@ func (t *TLS) caddyContext(ctx context.Context) caddy.Context {
 func (t *TLS) onEvent(ctx context.Context, eventName string, data map[string]any) error {
 	evt := t.events.Emit(t.ctx, eventName, data)
 	return evt.Aborted
+}
+
+// certmagicEvent is the OnEvent callback installed on every CertMagic config
+// for a degradation-enabled policy. It feeds CertMagic's authoritative
+// certificate lifecycle events to the degradation manager and then forwards
+// them to the Caddy events app, preserving the historical event behavior.
+func (t *TLS) certmagicEvent(ctx context.Context, eventName string, data map[string]any) error {
+	if t.degradation != nil && !isDegradationRetryContext(ctx) {
+		_ = t.degradation.HandleCertmagicEvent(ctx, eventName, data)
+	}
+	if t.events != nil {
+		return t.onEvent(ctx, eventName, data)
+	}
+	return nil
+}
+
+// initDegradationManager creates the shared degradation manager when any
+// automation configuration enables the degradation path, provisions the
+// global backup issuers once, and registers the metrics collectors on the
+// TLS app's metrics registry.
+func (t *TLS) initDegradationManager() error {
+	var globalCfg *DegradationConfig
+	if t.Automation != nil && t.Automation.Degradation != nil && t.Automation.Degradation.Enabled {
+		globalCfg = t.Automation.Degradation
+		if err := globalCfg.provisionBackupIssuers(t.ctx); err != nil {
+			return err
+		}
+	}
+
+	hasPolicyCfg := false
+	if t.Automation != nil {
+		for _, ap := range t.Automation.Policies {
+			if ap.Degradation != nil && ap.Degradation.Enabled {
+				hasPolicyCfg = true
+				break
+			}
+		}
+	}
+	if globalCfg == nil && !hasPolicyCfg {
+		return nil
+	}
+
+	manager := NewDegradationManager(t)
+	manager.Metrics().register(t.ctx.GetMetricsRegistry())
+	t.degradation = manager
+	return nil
 }
 
 // CertificateLoader is a type that can load certificates.
