@@ -687,6 +687,15 @@ type ClientAuthentication struct {
 
 	verifiers []ClientCertificateVerifier
 
+	// SNI subject mappings restrict each client certificate to one or
+	// more exact server names. When non-empty, every client certificate
+	// handshake must include an SNI with a mapping, and the certificate's
+	// Subject must exactly match one of the subjects configured for that
+	// SNI. Missing mappings fail closed. SNI matching is case-insensitive;
+	// subject matching is exact.
+	SNISubjectMappings SNISubjectMappings `json:"sni_subject_mappings,omitempty"`
+	subjectMappings    *SNISubjectMappingTable
+
 	// The mode for authenticating the client. Allowed values are:
 	//
 	// Mode | Description
@@ -715,6 +724,16 @@ type ClientAuthentication struct {
 //			...
 //		}
 //		verifier               <module>
+//		sni_subject_mapping    <sni> [<subject>...] {
+//			<subject>
+//			...
+//		}
+//		sni_subject_mappings {
+//			<sni> [<subject>...] {
+//				<subject>
+//				...
+//			}
+//		}
 //	}
 //
 // If `mode` is not provided, it defaults to `require_and_verify` if `trust_pool` is provided.
@@ -806,6 +825,10 @@ func (ca *ClientAuthentication) UnmarshalCaddyfile(d *caddyfile.Dispenser) error
 				return d.Errf("module '%s' is not a caddytls.ClientCertificateVerifier", modID)
 			}
 			ca.VerifiersRaw = append(ca.VerifiersRaw, caddyconfig.JSONModuleObject(unm, "verifier", vType, nil))
+		case "sni_subject_mapping", "sni_subject_mappings":
+			if err := ca.unmarshalSNISubjectMappings(d); err != nil {
+				return err
+			}
 		default:
 			return d.Errf("unknown subdirective for client_auth: %s", subdir)
 		}
@@ -817,6 +840,60 @@ func (ca *ClientAuthentication) UnmarshalCaddyfile(d *caddyfile.Dispenser) error
 		fileMod.TrustedCACerts = append(fileMod.TrustedCACerts, ca.TrustedCACerts...)
 		ca.CARaw = caddyconfig.JSONModuleObject(fileMod, "provider", "inline", nil)
 		ca.TrustedCACertPEMFiles, ca.TrustedCACerts = nil, nil
+	}
+	return nil
+}
+
+func (ca *ClientAuthentication) unmarshalSNISubjectMappings(d *caddyfile.Dispenser) error {
+	appendMapping := func(sni string, subjects []string) error {
+		if len(subjects) == 0 {
+			return d.Errf("SNI subject mapping for %q requires at least one subject", sni)
+		}
+		ca.SNISubjectMappings = append(ca.SNISubjectMappings, SNISubjectMapping{
+			SNI:      sni,
+			Subjects: subjects,
+		})
+		return nil
+	}
+
+	// A single mapping may be written inline:
+	//
+	//	sni_subject_mapping app.example.com {
+	//		CN=client
+	//	}
+	if d.NextArg() {
+		sni := d.Val()
+		subjects := d.RemainingArgs()
+		for nesting := d.Nesting(); d.NextBlock(nesting); {
+			subjects = append(subjects, d.Val())
+			subjects = append(subjects, d.RemainingArgs()...)
+		}
+		return appendMapping(sni, subjects)
+	}
+
+	// Or the complete table may be written as a block:
+	//
+	//	sni_subject_mappings {
+	//		app.example.com {
+	//			CN=client
+	//		}
+	//	}
+	baseNesting := d.Nesting()
+	found := false
+	for d.NextBlock(baseNesting) {
+		sni := d.Val()
+		subjects := d.RemainingArgs()
+		for nesting := d.Nesting(); d.NextBlock(nesting); {
+			subjects = append(subjects, d.Val())
+			subjects = append(subjects, d.RemainingArgs()...)
+		}
+		if err := appendMapping(sni, subjects); err != nil {
+			return err
+		}
+		found = true
+	}
+	if !found {
+		return d.ArgErr()
 	}
 	return nil
 }
@@ -847,6 +924,10 @@ func convertPEMFilesToDER(filename string) ([]string, error) {
 func (clientauth *ClientAuthentication) provision(ctx caddy.Context) error {
 	if len(clientauth.CARaw) > 0 && (len(clientauth.TrustedCACerts) > 0 || len(clientauth.TrustedCACertPEMFiles) > 0) {
 		return fmt.Errorf("conflicting config for client authentication trust CA")
+	}
+
+	if err := clientauth.compileSNISubjectMappings(); err != nil {
+		return err
 	}
 
 	// convert all named file paths to inline
@@ -895,6 +976,8 @@ func (clientauth ClientAuthentication) Active() bool {
 		len(clientauth.TrustedCACertPEMFiles) > 0 ||
 		len(clientauth.TrustedLeafCerts) > 0 || // TODO: DEPRECATED
 		len(clientauth.VerifiersRaw) > 0 ||
+		clientauth.SNISubjectMappings != nil ||
+		clientauth.subjectMappings != nil ||
 		len(clientauth.Mode) > 0 ||
 		clientauth.CARaw != nil || clientauth.ca != nil
 }
@@ -943,6 +1026,14 @@ func (clientauth *ClientAuthentication) ConfigureTLSConfig(cfg *tls.Config) erro
 		cfg.ClientCAs = clientauth.ca.CertPool()
 	}
 
+	// Make direct use of ConfigureTLSConfig safe even if provisioning was
+	// skipped; production configurations are already compiled in provision.
+	if clientauth.subjectMappings == nil && clientauth.SNISubjectMappings != nil {
+		if err := clientauth.compileSNISubjectMappings(); err != nil {
+			return err
+		}
+	}
+
 	// TODO: DEPRECATED: Only here for backwards compatibility.
 	// If leaf cert is specified, enforce by adding a client auth module
 	if len(clientauth.TrustedLeafCerts) > 0 {
@@ -986,11 +1077,26 @@ func (clientauth *ClientAuthentication) verifyConnection(cs tls.ConnectionState)
 	// crypto/tls has already enforced whether the mode requires a
 	// certificate, so the verifiers only check one that was presented
 	if len(rawCerts) == 0 {
+		if clientauth.subjectMappings != nil {
+			return fmt.Errorf("client certificate subject mapping: no client certificate presented for SNI %q", cs.ServerName)
+		}
 		return nil
 	}
 	for _, verifier := range clientauth.verifiers {
 		if err := verifier.VerifyClientCertificate(rawCerts, cs.VerifiedChains); err != nil {
 			return err
+		}
+	}
+	if clientauth.subjectMappings != nil {
+		if cs.ServerName == "" {
+			return fmt.Errorf("client certificate subject mapping: client did not provide an SNI")
+		}
+		subject := cs.PeerCertificates[0].Subject.String()
+		if subject == "" {
+			return fmt.Errorf("client certificate subject mapping: client certificate has no subject")
+		}
+		if !clientauth.subjectMappings.AllowedSubject(cs.ServerName, subject) {
+			return fmt.Errorf("client certificate subject mapping: subject %q is not allowed for SNI %q", subject, cs.ServerName)
 		}
 	}
 	return nil
