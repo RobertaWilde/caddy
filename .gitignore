@@ -26,6 +26,10 @@ dist
 caddy-build
 caddy-dist
 
+# local Go build/temp dirs used in sandboxed/offline builds
+.gocache/
+.tmpbuild/
+
 # IDE files
 .idea/
 .vscode/

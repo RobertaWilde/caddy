@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid69554",
+  "B": "/home/dev/feedback/uid69554",
+  "sha": "80f44f18700c3777d0823ba027be9841d64980f7",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "caddyserver",
+    "repo": "caddy",
+    "sha": "80f44f18700c3777d0823ba027be9841d64980f7"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "caddy",
+    "cloneUrl": "https://github.com/RobertaWilde/caddy.git"
+  },
+  "at": "2026-12-05T19:02:59.463Z"
+}
