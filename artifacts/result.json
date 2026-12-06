@@ -1,0 +1,18 @@
+{
+  "uid": "69554",
+  "harness": "Codex CLI",
+  "snapshotUrl": "https://github.com/RobertaWilde/caddy/commit/80f44f18700c3777d0823ba027be9841d64980f7",
+  "harnessVersion": "codex-cli 0.167.2",
+  "operatingSystem": "Ubuntu 26.04.1 LTS",
+  "operatingSystemCell": [
+    "MacOS/Linux"
+  ],
+  "outputDirectory": "/home/dev/feedback/uid69554",
+  "wslDistro": "Ubuntu-26.04",
+  "B": {
+    "success": false,
+    "side": "B",
+    "error": "fatal: cannot change to '/home/dev/feedback/uid69554': No such file or directory",
+    "attempts": 7
+  }
+}
