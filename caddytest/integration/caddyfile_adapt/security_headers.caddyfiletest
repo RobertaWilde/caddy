@@ -1,0 +1,327 @@
+:8080 {
+	security_headers {
+		audit
+		set api Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+}
+----------
+{
+	"apps": {
+		"http": {
+			"servers": {
+				"srv0": {
+					"listen": [
+						":8080"
+					],
+					"routes": [
+						{
+							"handle": [
+								{
+									"audit_only": true,
+									"handler": "security_headers",
+									"rules": [
+										{
+											"class": "static",
+											"headers": [
+												{
+													"name": "Content-Security-Policy",
+													"policy": {
+														"forbid": [
+															"unsafe-inline",
+															"unsafe-eval"
+														],
+														"require_all": [
+															"default-src",
+															"object-src",
+															"frame-ancestors"
+														]
+													},
+													"value": "default-src 'self'; base-uri 'self'; object-src 'none'; img-src 'self' data:; font-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+												},
+												{
+													"name": "Strict-Transport-Security",
+													"policy": {
+														"min_max_age": 1,
+														"mode": "hsts"
+													},
+													"value": "max-age=31536000; includeSubDomains"
+												},
+												{
+													"name": "X-Content-Type-Options",
+													"policy": {
+														"require_all": [
+															"nosniff"
+														]
+													},
+													"value": "nosniff"
+												},
+												{
+													"name": "X-Frame-Options",
+													"policy": {
+														"require_all": [
+															"deny"
+														]
+													},
+													"value": "DENY"
+												},
+												{
+													"name": "Referrer-Policy",
+													"policy": {
+														"require_all": [
+															"strict-origin-when-cross-origin"
+														]
+													},
+													"value": "strict-origin-when-cross-origin"
+												},
+												{
+													"name": "Permissions-Policy",
+													"value": "accelerometer=(), autoplay=(), camera=(), encrypted-media=(), geolocation=(), gyroscope=(), microphone=(), midi=(), payment=(), usb=()"
+												}
+											]
+										},
+										{
+											"class": "api",
+											"headers": [
+												{
+													"name": "Content-Security-Policy",
+													"policy": {
+														"forbid": [
+															"unsafe-inline",
+															"unsafe-eval"
+														],
+														"require_all": [
+															"default-src",
+															"'none'",
+															"frame-ancestors"
+														]
+													},
+													"value": "default-src 'none'; frame-ancestors 'none'"
+												},
+												{
+													"name": "Strict-Transport-Security",
+													"policy": {
+														"min_max_age": 1,
+														"mode": "hsts"
+													},
+													"value": "max-age=31536000; includeSubDomains"
+												},
+												{
+													"name": "X-Content-Type-Options",
+													"policy": {
+														"require_all": [
+															"nosniff"
+														]
+													},
+													"value": "nosniff"
+												},
+												{
+													"name": "X-Frame-Options",
+													"policy": {
+														"require_all": [
+															"deny"
+														]
+													},
+													"value": "DENY"
+												},
+												{
+													"name": "Referrer-Policy",
+													"policy": {
+														"require_all": [
+															"strict-origin-when-cross-origin"
+														]
+													},
+													"value": "strict-origin-when-cross-origin"
+												},
+												{
+													"name": "Permissions-Policy",
+													"value": "accelerometer=(), autoplay=(), camera=(), encrypted-media=(), geolocation=(), gyroscope=(), microphone=(), midi=(), payment=(), usb=()"
+												}
+											]
+										},
+										{
+											"class": "error",
+											"headers": [
+												{
+													"name": "Content-Security-Policy",
+													"policy": {
+														"forbid": [
+															"unsafe-inline",
+															"unsafe-eval"
+														],
+														"require_all": [
+															"default-src",
+															"object-src",
+															"frame-ancestors"
+														]
+													},
+													"value": "default-src 'self'; base-uri 'self'; object-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'none'; frame-ancestors 'none'"
+												},
+												{
+													"name": "Strict-Transport-Security",
+													"policy": {
+														"min_max_age": 1,
+														"mode": "hsts"
+													},
+													"value": "max-age=31536000; includeSubDomains"
+												},
+												{
+													"name": "X-Content-Type-Options",
+													"policy": {
+														"require_all": [
+															"nosniff"
+														]
+													},
+													"value": "nosniff"
+												},
+												{
+													"name": "X-Frame-Options",
+													"policy": {
+														"require_all": [
+															"deny"
+														]
+													},
+													"value": "DENY"
+												},
+												{
+													"name": "Referrer-Policy",
+													"policy": {
+														"require_all": [
+															"strict-origin-when-cross-origin"
+														]
+													},
+													"value": "strict-origin-when-cross-origin"
+												},
+												{
+													"name": "Permissions-Policy",
+													"value": "accelerometer=(), autoplay=(), camera=(), encrypted-media=(), geolocation=(), gyroscope=(), microphone=(), midi=(), payment=(), usb=()"
+												}
+											]
+										},
+										{
+											"class": "redirect",
+											"headers": [
+												{
+													"name": "Content-Security-Policy",
+													"policy": {
+														"forbid": [
+															"unsafe-inline",
+															"unsafe-eval"
+														],
+														"require_all": [
+															"default-src",
+															"'none'",
+															"frame-ancestors"
+														]
+													},
+													"value": "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
+												},
+												{
+													"name": "Strict-Transport-Security",
+													"policy": {
+														"min_max_age": 1,
+														"mode": "hsts"
+													},
+													"value": "max-age=31536000; includeSubDomains"
+												},
+												{
+													"name": "X-Content-Type-Options",
+													"policy": {
+														"require_all": [
+															"nosniff"
+														]
+													},
+													"value": "nosniff"
+												},
+												{
+													"name": "X-Frame-Options",
+													"policy": {
+														"require_all": [
+															"deny"
+														]
+													},
+													"value": "DENY"
+												},
+												{
+													"name": "Referrer-Policy",
+													"policy": {
+														"require_all": [
+															"strict-origin-when-cross-origin"
+														]
+													},
+													"value": "strict-origin-when-cross-origin"
+												},
+												{
+													"name": "Permissions-Policy",
+													"value": "accelerometer=(), autoplay=(), camera=(), encrypted-media=(), geolocation=(), gyroscope=(), microphone=(), midi=(), payment=(), usb=()"
+												}
+											]
+										},
+										{
+											"class": "page",
+											"headers": [
+												{
+													"name": "Content-Security-Policy",
+													"policy": {
+														"forbid": [
+															"unsafe-inline",
+															"unsafe-eval"
+														],
+														"require_all": [
+															"default-src",
+															"object-src",
+															"frame-ancestors"
+														]
+													},
+													"value": "default-src 'self'; base-uri 'self'; object-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+												},
+												{
+													"name": "Strict-Transport-Security",
+													"policy": {
+														"min_max_age": 1,
+														"mode": "hsts"
+													},
+													"value": "max-age=31536000; includeSubDomains"
+												},
+												{
+													"name": "X-Content-Type-Options",
+													"policy": {
+														"require_all": [
+															"nosniff"
+														]
+													},
+													"value": "nosniff"
+												},
+												{
+													"name": "X-Frame-Options",
+													"policy": {
+														"require_all": [
+															"deny"
+														]
+													},
+													"value": "DENY"
+												},
+												{
+													"name": "Referrer-Policy",
+													"policy": {
+														"require_all": [
+															"strict-origin-when-cross-origin"
+														]
+													},
+													"value": "strict-origin-when-cross-origin"
+												},
+												{
+													"name": "Permissions-Policy",
+													"value": "accelerometer=(), autoplay=(), camera=(), encrypted-media=(), geolocation=(), gyroscope=(), microphone=(), midi=(), payment=(), usb=()"
+												}
+											]
+										}
+									]
+								}
+							]
+						}
+					]
+				}
+			}
+		}
+	}
+}
